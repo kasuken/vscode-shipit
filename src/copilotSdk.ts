@@ -35,6 +35,13 @@ export interface CopilotSdkOptions {
   retryDelayMs?: number; // Initial delay between retries in ms (default: 2000, uses exponential backoff)
 }
 
+export interface CopilotModel {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  disabledReason?: string;
+}
+
 export type CopilotProgressHandler = (
   message: string,
   isComplete: boolean,
@@ -52,6 +59,7 @@ export class CopilotSdkService {
   private starting: Promise<boolean> | null = null;
   private executionAbort: AbortController | null = null;
   private progressHandler: CopilotProgressHandler | null = null;
+  private modelCatalog: Promise<CopilotModel[]> | null = null;
 
   /**
    * Set the progress handler for streaming updates
@@ -92,8 +100,12 @@ export class CopilotSdkService {
         logLevel: "debug", // Enable debug logging
         cwd: workspaceRoot ?? undefined,
         useStdio: true, // Use stdio for better compatibility
-        // The SDK launches its bundled CLI using process.execPath (Electron in VS Code).
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        // The SDK uses Electron's process.execPath; both the runtime and CLI need Node mode.
+        env: {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: "1",
+          COPILOT_CLI_RUN_AS_NODE: "1",
+        },
       });
 
       await this.client.start();
@@ -134,6 +146,7 @@ export class CopilotSdkService {
     this.client = null;
     this.currentSession = null;
     this.isStarted = false;
+    this.modelCatalog = null;
     try {
       if (client) {
         const errors = await client.stop();
@@ -162,16 +175,6 @@ export class CopilotSdkService {
     }
 
     try {
-      // Destroy previous session if exists
-      if (this.currentSession) {
-        try {
-          await this.currentSession.disconnect();
-        } catch (error) {
-          logError("Failed to disconnect previous session", error);
-        }
-        this.currentSession = null;
-      }
-
       // Create session config
 
       const sessionConfig: SessionConfig = {
@@ -185,8 +188,18 @@ export class CopilotSdkService {
         },
       };
       const availableModels = await this.getAvailableModels();
-      if (!availableModels.some(model => model.id === sessionConfig.model)) {
+      if (!availableModels.some(model => model.id === sessionConfig.model && model.enabled !== false)) {
         throw new Error(`Model "${sessionConfig.model}" is unavailable. Choose an enabled model in ShipIt settings.`);
+      }
+
+      // Validate the model before disconnecting an existing session.
+      if (this.currentSession) {
+        try {
+          await this.currentSession.disconnect();
+        } catch (error) {
+          logError("Failed to disconnect previous session", error);
+        }
+        this.currentSession = null;
       }
 
       // Add system message if provided
@@ -490,10 +503,11 @@ export class CopilotSdkService {
   }
 
   /**
-   * Get available models from the Copilot SDK
-   * Returns a list of model objects with id and name
+   * Get the complete SDK catalog, including models restricted by policy.
+   * Refresh reissues the public models.list RPC without restarting the client.
+   * It cannot bypass server-side caching, account restrictions or CLI authentication.
    */
-  async getAvailableModels(): Promise<Array<{id: string, name: string}>> {
+  async getAvailableModels(forceRefresh = false): Promise<CopilotModel[]> {
     if (!this.client || !this.isStarted) {
       const started = await this.start();
       if (!started) {
@@ -501,28 +515,40 @@ export class CopilotSdkService {
       }
     }
 
+    let request: Promise<CopilotModel[]> | null = null;
     try {
-      // Try to get models from the SDK client
       if (!this.client) { throw new Error("Copilot SDK is not connected"); }
-      const models = await this.client.listModels();
-      if (models && Array.isArray(models) && models.length > 0) {
-        // Filter to enabled models only and extract id and name
-        const enabledModels = models
-          .filter(m => !m.policy || m.policy.state === 'enabled')
-          .map(m => ({
-            id: m.id,
-            name: m.name || m.id
-          }))
-          .filter(m => m.id);
-
-        if (enabledModels.length > 0) {
-          logInfo(`Retrieved ${enabledModels.length} enabled models from SDK`);
-          return enabledModels;
-        }
+      if (!this.modelCatalog || forceRefresh) {
+        const client = this.client;
+        this.modelCatalog = null;
+        // listModels() caches until disconnect and has no refresh flag. The public
+        // RPC bypasses that SDK cache; retain its result for subsequent callers.
+        this.modelCatalog = client.rpc.models.list().then(({ models }) => {
+          if (this.client !== client || !this.isStarted) {
+            throw new Error("Copilot SDK disconnected while loading models");
+          }
+          if (!Array.isArray(models)) {
+            throw new Error("Copilot SDK returned an invalid model catalog");
+          }
+          const catalog = models.map(model => {
+            const enabled = !model.policy || model.policy.state === "enabled";
+            return {
+              id: model.id,
+              name: model.name || model.id,
+              enabled,
+              ...(!enabled && {
+                disabledReason: `Copilot model policy is ${model.policy!.state}.`,
+              }),
+            };
+          });
+          logInfo(`Retrieved ${catalog.length} models from SDK (${catalog.filter(model => model.enabled).length} enabled)`);
+          return catalog;
+        });
       }
-
-      throw new Error("Copilot returned no enabled models");
+      request = this.modelCatalog;
+      return (await request).map(model => ({ ...model }));
     } catch (error) {
+      if (this.modelCatalog === request) { this.modelCatalog = null; }
       logError("Failed to get models from SDK", error);
       throw error;
     }

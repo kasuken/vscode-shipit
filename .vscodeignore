@@ -1,6 +1,12 @@
 .vscode/**
 .vscode-test/**
+.github/**
+.shipit/**
 src/**
+out/test/**
+out/agentTemplates.js
+out/copilotIntegration.js
+out/prdParser.js
 .gitignore
 .yarnrc
 vsc-extension-quickstart.md

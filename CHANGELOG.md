@@ -1,8 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.3] - 2026-12-11
 
 ### Fixed
+- Set the bundled Copilot CLI's Node-mode flag to prevent "too many arguments" startup failures in VS Code.
+
+## [3.0.2] - 2026-12-11
+
+### Fixed
+- Exclude workspace PRDs, repository automation, tests, and stale build output from the extension package.
+- Preserve the full Copilot SDK model catalog, including restricted entries, and refresh it without restarting active sessions.
+- Distinguish model-loading failures from empty catalogs; report failed setting saves and keep unavailable selections visible.
 - Advance the loop from completed SDK requests rather than late file watchers.
 - Keep failed and cancelled stories incomplete; scope checkbox updates to the exact parent task and story.
 - Abort active requests and retry delays on Stop; prevent overlapping commands and duplicate work on Resume.
@@ -11,6 +19,9 @@
 - Launch the bundled SDK CLI correctly under VS Code's Electron runtime and report unavailable models.
 
 ### Changed
+- Clarified autonomous tool permissions, setup, and the first-run workflow; improved Marketplace discovery metadata.
+- Replaced the stacked-card sidebar with a theme-aware run console, contextual controls, and a searchable task roadmap with inline stories.
+- Added keyboard-native disclosures, persistent filters, readable status feedback, and optional activity-log following.
 - Simplified orchestration to a single sequential workflow with verified generation results.
 - Removed the unused Copilot Chat extension dependency; explicitly require a trusted workspace.
 - Added extension-host regression tests and an opt-in live Copilot smoke test.

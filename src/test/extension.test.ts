@@ -31,6 +31,26 @@ suite('ShipIt workflow regressions', () => {
         await fs.rm(path.join(root, '.shipit'), { recursive: true, force: true });
     });
 
+    test('starts bundled CLI without inherited Node-mode flags', async function () {
+        this.timeout(60000);
+        const service = new CopilotSdkService();
+        const original = process.env.COPILOT_CLI_RUN_AS_NODE;
+        delete process.env.COPILOT_CLI_RUN_AS_NODE;
+        try {
+            assert.equal(await service.start(), true, 'Bundled CLI must start and answer the SDK ping');
+            assert.equal(service.isRunning(), true);
+            assert.equal(process.env.COPILOT_CLI_RUN_AS_NODE, undefined, 'Only the child environment should change');
+        } finally {
+            await service.stop();
+            if (original === undefined) {
+                delete process.env.COPILOT_CLI_RUN_AS_NODE;
+            } else {
+                process.env.COPILOT_CLI_RUN_AS_NODE = original;
+            }
+        }
+        assert.equal(service.isRunning(), false);
+    });
+
     test('failed execution leaves the story pending', async () => {
         await writeUserStoriesAsync('## Task: Greeting\n\n- [ ] Add greeting\n');
         mock.method(getCopilotService(), 'sendPrompt', async () => ({
@@ -177,8 +197,9 @@ if (process.env.SHIPIT_LIVE_TESTS === '1') {
             loop.setSettings({ ...loop.getSettings(), userStoriesCountPerTask: 1 });
             try {
                 const models = await getCopilotService().getAvailableModels();
-                assert.ok(models.length > 0, 'At least one model must be enabled');
-                const model = models[0].id;
+                const enabledModel = models.find(model => model.enabled !== false);
+                assert.ok(enabledModel, 'Live smoke test requires at least one enabled model in the Copilot SDK catalog');
+                const model = enabledModel.id;
                 console.log(`Live smoke test model: ${model}`);
                 const config = vscode.workspace.getConfiguration('shipit');
                 for (const key of ['prdGeneration', 'userStoriesGeneration', 'taskImplementation']) {

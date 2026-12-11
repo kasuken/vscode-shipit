@@ -1,8 +1,8 @@
 {
   "name": "shipit",
-  "displayName": "ShipIt",
-  "description": "Runs Copilot Agent Mode in a loop to implement tasks from your PRD",
-  "version": "3.0.1",
+  "displayName": "ShipIt - PRD to Code with Copilot",
+  "description": "Turn a PRD into tasks, user stories, and working code with GitHub Copilot.",
+  "version": "3.0.3",
   "publisher": "emanuelebartolesi",
   "icon": "img/logo.png",
   "sponsor": {
@@ -24,9 +24,14 @@
   ],
   "keywords": [
     "copilot",
+    "github copilot",
     "ai",
+    "ai coding agent",
     "agent",
     "prd",
+    "product requirements",
+    "task automation",
+    "user stories",
     "development",
     "loop",
     "shipit",
@@ -153,7 +158,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
-    "lint": "eslint src",
+    "lint": "eslint src media",
     "test": "vscode-test"
   },
   "devDependencies": {
